@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>Latest</LangVersion>
@@ -12,20 +12,19 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Kododo.ConfigWay.UI" Version="2.1.0" />
-    <PackageReference Include="Kododo.ConfigWay.PostgreSQL" Version="2.1.0" />
-    <PackageReference Include="Kododo.ConfigWay.FeatureManagement" Version="2.1.0" />
-    <PackageReference Include="Kododo.CultureWay.UI" Version="2.0.0" />
-    <PackageReference Include="Kododo.CultureWay.PostgreSQL" Version="2.0.0" />
-    <PackageReference Include="Kododo.RunWay.Dashboard" Version="2.0.0" />
-    <PackageReference Include="Kododo.RunWay.Runner" Version="2.0.0" />
-    <PackageReference Include="Kododo.RunWay.PostgreSQL" Version="2.0.0" />
-    <PackageReference Include="Kododo.MonitorWay.UI" Version="2.0.0-preview" />
-    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.20.1" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.1" />
-    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.20.1" />
-    <!-- The Ways take Way.Shell 2.0; 2.1.1 fixes the panel's address under a path base. -->
-    <PackageReference Include="Kododo.Way.Shell" Version="2.1.1" />
+    <PackageReference Include="Kododo.ConfigWay.UI" Version="3.0.0" />
+    <PackageReference Include="Kododo.ConfigWay.PostgreSQL" Version="3.0.0" />
+    <PackageReference Include="Kododo.ConfigWay.FeatureManagement" Version="3.0.0" />
+    <PackageReference Include="Kododo.CultureWay.UI" Version="3.0.0" />
+    <PackageReference Include="Kododo.CultureWay.PostgreSQL" Version="3.0.0" />
+    <PackageReference Include="Kododo.RunWay.Dashboard" Version="3.0.0" />
+    <PackageReference Include="Kododo.RunWay.Runner" Version="3.0.0" />
+    <PackageReference Include="Kododo.RunWay.PostgreSQL" Version="3.0.0" />
+    <PackageReference Include="Kododo.MonitorWay.UI" Version="3.0.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
+    <PackageReference Include="Kododo.Way.Shell" Version="3.0.0" />
   </ItemGroup>
 
 </Project>

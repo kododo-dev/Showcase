@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY src/Showcase/Showcase.csproj ./Showcase/
 RUN dotnet restore Showcase/Showcase.csproj
@@ -8,7 +8,7 @@ RUN dotnet publish Showcase/Showcase.csproj \
     --no-restore \
     --output /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 # The base image already listens on 8080 (HTTP_PORTS); behind a proxy trust X-Forwarded-* headers.
