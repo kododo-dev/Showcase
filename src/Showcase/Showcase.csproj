@@ -12,19 +12,25 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Kododo.ConfigWay.UI" Version="3.0.0" />
-    <PackageReference Include="Kododo.ConfigWay.PostgreSQL" Version="3.0.0" />
-    <PackageReference Include="Kododo.ConfigWay.FeatureManagement" Version="3.0.0" />
-    <PackageReference Include="Kododo.CultureWay.UI" Version="3.0.0" />
-    <PackageReference Include="Kododo.CultureWay.PostgreSQL" Version="3.0.0" />
-    <PackageReference Include="Kododo.RunWay.Dashboard" Version="3.0.0" />
-    <PackageReference Include="Kododo.RunWay.Runner" Version="3.0.0" />
-    <PackageReference Include="Kododo.RunWay.PostgreSQL" Version="3.0.0" />
-    <PackageReference Include="Kododo.MonitorWay.UI" Version="3.0.0" />
+    <PackageReference Include="Kododo.Way.Shell" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.ConfigWay.UI" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.ConfigWay.PostgreSQL" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.ConfigWay.FeatureManagement" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.CultureWay.UI" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.CultureWay.PostgreSQL" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.RunWay.Dashboard" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.RunWay.Runner" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.RunWay.PostgreSQL" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.MonitorWay.UI" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.AuthWay.UI" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.AuthWay.Account" Version="4.0.0-preview.1" />
+    <PackageReference Include="Kododo.AuthWay.PostgreSQL" Version="4.0.0-preview.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-    <PackageReference Include="Kododo.Way.Shell" Version="3.0.0" />
   </ItemGroup>
 
 </Project>

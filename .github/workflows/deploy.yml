@@ -48,27 +48,51 @@ jobs:
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
           REPO_OWNER: ${{ github.repository_owner }}
+          # The password of the showcase role on the VPS, not the postgres superuser's.
+          SHOWCASE_DB_PASSWORD: ${{ secrets.SHOWCASE_DB_PASSWORD }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT }}
-          envs: GHCR_TOKEN,REPO_OWNER
+          envs: GHCR_TOKEN,REPO_OWNER,SHOWCASE_DB_PASSWORD
           script: |
             set -e
+            : "${SHOWCASE_DB_PASSWORD:?Set the SHOWCASE_DB_PASSWORD secret and create the showcase role first}"
+            # The password goes into a connection string, where ; and ' would end or break it.
+            case "$SHOWCASE_DB_PASSWORD" in
+              *";"*|*"'"*) echo "SHOWCASE_DB_PASSWORD must not contain ; or '. Use letters and digits." >&2; exit 1 ;;
+            esac
             IMAGE="ghcr.io/$REPO_OWNER/showcase:latest"
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$REPO_OWNER" --password-stdin
             docker pull "$IMAGE"
-            # The app creates its tables, not the database.
-            docker exec postgres psql -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname = 'showcase'" | grep -q 1 \
-              || docker exec postgres createdb -U postgres showcase
+            # The app connects as the showcase role, which is made once by hand (its password is SHOWCASE_DB_PASSWORD).
+            docker exec postgres psql -U postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname = 'showcase'" | grep -q 1 \
+              || { echo "The showcase role does not exist. Create it first: CREATE ROLE showcase LOGIN PASSWORD '...';" >&2; exit 1; }
             docker stop showcase || true
             docker rm showcase || true
+            # The app creates its tables, not the database. The showcase role owns the database and its schemas, as the
+            # reset at every start drops them. A database owned by another role, as the one made before by postgres, is
+            # dropped and made again rather than handed over: the demo starts empty every hour anyway, and REASSIGN
+            # OWNED BY postgres is refused for the objects the database system needs.
+            OWNER=$(docker exec postgres psql -U postgres -tAc "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = 'showcase'")
+            if [ "$OWNER" != "showcase" ]; then
+              if [ -n "$OWNER" ]; then
+                docker exec postgres dropdb -U postgres --force showcase
+              fi
+              docker exec postgres createdb -U postgres -O showcase showcase
+              # Before PostgreSQL 15 the public schema belongs to postgres, not to the owner of the database.
+              docker exec postgres psql -U postgres -d showcase -c "ALTER SCHEMA public OWNER TO showcase"
+            fi
+            # In a file readable only by the deploying user, not on the command line, where ps would show it.
+            ENV_FILE="$HOME/showcase.env"
+            ( umask 077; printf 'ConnectionStrings__ShowcaseDB=host=postgres;port=5432;database=showcase;user id=showcase;password=%s;Gss Encryption Mode=Disable\n' "$SHOWCASE_DB_PASSWORD" > "$ENV_FILE" )
             docker run -d \
               --name showcase \
               --restart unless-stopped \
               --network web \
-              -e "ConnectionStrings__ShowcaseDB=host=postgres;port=5432;database=showcase;user id=postgres;password=postgres;Gss Encryption Mode=Disable" \
+              --env-file "$ENV_FILE" \
               -e "PathBase=/showcase" \
+              -e "Demo__Reset=true" \
               "$IMAGE"
             docker network connect internal showcase

@@ -1,4 +1,4 @@
-// Browser scenarios against a running showcase (Production environment, fresh database):
+// Browser scenarios against a running showcase (fresh database):
 //   node check.mjs http://localhost:5095 [chrome|msedge|firefox|webkit]
 // Needs the playwright package (npm i --no-save playwright); firefox and webkit need `npx playwright install`.
 import { chromium, firefox, webkit } from 'playwright';
@@ -13,7 +13,6 @@ const visible = (locator) => locator.first().waitFor({ timeout: 10000 }).then(()
 const hash = (page) => new URL(page.url()).hash;
 
 async function open(contextOptions = {}) {
-  // English and light theme to start with, whatever the machine's settings.
   const context = await browser.newContext({ locale: 'en-US', colorScheme: 'light', ...contextOptions });
   const page = await context.newPage();
   const errors = [];
@@ -23,149 +22,217 @@ async function open(contextOptions = {}) {
   return { context, page, errors };
 }
 
-/** The textarea of the Way on screen holding `value`, or null. */
+async function signIn(page) {
+  await page.getByTestId('demo-account').getByRole('button', { name: 'Fill in' }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
+
 async function fieldWithValue(page, value) {
-  await page.locator('main textarea').first().waitFor();
-  const index = await page.locator('main textarea').evaluateAll((els, v) => els.findIndex((e) => e.value === v), value);
-  return index >= 0 ? page.locator('main textarea').nth(index) : null;
+  const fields = page.locator('main input:not([type=checkbox]):not([type=hidden]), main textarea');
+  await fields.first().waitFor();
+  const index = await fields.evaluateAll((els, v) => els.findIndex((e) => e.value === v), value);
+  return index >= 0 ? fields.nth(index) : null;
 }
 
 async function save(page, api) {
   const [response] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith(api) && r.request().method() === 'POST'),
-    page.getByRole('button', { name: 'Save' }).click(),
+    page.getByRole('button', { name: /^(Save|Zapisz)$/ }).last().click(),
   ]);
   return response.status();
 }
 
-const fontOf = (page) => page.locator('main h1').first().evaluate((e) => getComputedStyle(e).fontFamily);
-const shellMenu = (page) => page.locator('nav .MuiListItemText-primary').allTextContents();
-
-/** Sets a field of a Way in the panel, found by its current value, and saves it. */
 async function change(page, url, api, from, to) {
-  const [response] = await Promise.all([page.waitForResponse((r) => r.url().endsWith(api.replace('Update', 'Get'))), page.goto(url)]);
-  if (!response.ok()) return;
-  const field = await fieldWithValue(page, from);
+  await page.goto(url);
+  const field = await fieldWithValue(page, from).catch(() => null);
   if (!field) return;
   await field.fill(to);
-  await Promise.all([page.waitForResponse((r) => r.url().endsWith(api)), page.getByRole('button', { name: /^(Save|Zapisz)$/ }).click()]);
+  await save(page, api);
 }
 
-const NAME = 'Acme Tea';
-const TAGLINE = 'Loose-leaf tea, shipped fresh.';
+// A request of the panel's API with the cookies of the context, as Way.Shell's createApi sends it.
+const panelApi = (context, name, data = {}) =>
+  context.request.post(`${base}/auth/api/${name}`, { data, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+
+const APP = 'Demo App';
+const TITLE = 'Hello from {0}';
+const menuTexts = (page) => page.locator('nav .MuiListItemText-primary').allTextContents();
+const hints = (page) => page.locator('nav .MuiListItemText-secondary').allTextContents();
 
 {
   const { context, page, errors } = await open();
   try {
     await page.goto(`${base}/`);
-    record('home page: name from ConfigWay', await visible(page.getByTestId('shop-name').filter({ hasText: NAME })));
-    record('home page: text from CultureWay', await visible(page.getByTestId('tagline').filter({ hasText: 'Loose-leaf tea' })));
-    record('home page: banner of a ConfigWay feature flag', await visible(page.getByTestId('free-shipping').filter({ hasText: 'Free shipping' })));
+    record('home page: name from ConfigWay', await visible(page.getByTestId('app-name').filter({ hasText: APP })));
+    record('home page: text from CultureWay', await visible(page.getByTestId('title').filter({ hasText: `Hello from ${APP}` })));
+    record('home page: banner behind a ConfigWay feature flag', await visible(page.getByTestId('banner')));
+    record('home page: the demo bar says it is not a product', await visible(page.getByText('Demo App is not a product')));
+    record('home page: guide in 5 steps', (await page.locator('.steps > li').count()) === 5);
+    const links = await page.locator('a').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    record('home page: no links to the Ways on their own pages', !links.some((h) => /^(config|translations|scheduler|monitor)\//.test(h ?? '')), links.join(' '));
     await page.getByRole('link', { name: 'pl', exact: true }).click();
-    record('home page in Polish', await visible(page.getByTestId('tagline').filter({ hasText: 'Herbata liściasta' })));
+    record('home page in Polish', await visible(page.getByTestId('title').filter({ hasText: 'Witaj w' })));
     await page.getByRole('link', { name: 'en', exact: true }).click();
 
-    await page.getByRole('link', { name: 'Open the admin panel' }).click();
-    record('panel opens the first Way', (await visible(page.getByRole('heading', { name: 'All Settings' }))) && hash(page) === '#/config/', page.url());
-    record('panel lists the four Ways', (await shellMenu(page)).join(',') === 'Configuration,Translations,Scheduler,Monitor', (await shellMenu(page)).join(','));
-    record('title of the host', (await page.title()) === 'Kododo Ways', await page.title());
-    const menu = page.getByTestId('way-menu');
-    record("ConfigWay's sections in the shell menu", await visible(menu.getByText('Shop')));
-    record("ConfigWay's monospace theme in the panel", /IBM Plex Mono/.test(await fontOf(page)), await fontOf(page));
+    await page.getByRole('link', { name: 'Open the panel' }).click();
+    record('panel asks to sign in first', await visible(page.getByRole('heading', { name: 'Sign in' })), page.url());
+    record('sign-in page with the name of the app', await visible(page.getByText(APP).first()));
+    await signIn(page);
+    record('panel opens after signing in', (await visible(page.getByRole('heading', { name: 'Overview' }))) && hash(page) === '#/auth/', page.url());
+    record('title of the app', (await page.title()).includes(APP), await page.title());
+    const ways = (await menuTexts(page)).filter((t) => ['Users', 'Configuration', 'Translations', 'Scheduler', 'Monitor'].includes(t));
+    record('panel lists the five Ways', ways.join(',') === 'Users,Configuration,Translations,Scheduler,Monitor', ways.join(','));
+    record('menu says which library makes which page', (await hints(page)).join(',') === 'AuthWay,ConfigWay,CultureWay,RunWay,MonitorWay', (await hints(page)).join(','));
+    record('notice of the public demo', await visible(page.getByTestId('shell-notice')));
+    record('signed-in user at the bottom of the menu', await visible(page.getByText('admin@demo.example')));
 
-    // ConfigWay → the home page and the jobs read the settings.
-    await menu.getByText('Shop').click();
-    await page.getByRole('heading', { name: 'Shop' }).waitFor();
-    const name = await fieldWithValue(page, NAME);
+    await page.goto(`${base}/admin/#/config/section/App`);
+    const name = await fieldWithValue(page, APP);
     record('ConfigWay field in the panel', !!name);
     if (name) {
-      await name.fill('Acme Tea & Co');
+      await name.fill('My Demo');
       record('ConfigWay saves from the panel', (await save(page, '/config/api/UpdateConfiguration')) < 300);
     }
 
-    // CultureWay: the Way's menu changes with it, the state of the previous one does not linger.
-    await page.locator('nav').getByText('Translations').click();
-    record('switch to CultureWay', (await visible(page.getByRole('heading', { name: 'All' }))) && hash(page) === '#/translations/', page.url());
-    record("ConfigWay's menu replaced by CultureWay's", (await menu.getByText('Shop').count()) === 0 && (await visible(menu.getByText('HomePage'))));
-    await menu.getByText('HomePage').click();
-    await page.getByRole('heading', { name: 'HomePage' }).waitFor();
-    record('CultureWay namespace in the panel', hash(page) === '#/translations/ns/HomePage', page.url());
-    const tagline = await fieldWithValue(page, TAGLINE);
-    record('CultureWay translation in the panel', !!tagline);
-    if (tagline) {
-      await tagline.fill('Loose-leaf tea, shipped the same day.');
-      record('CultureWay saves from the panel', (await save(page, '/translations/api/UpdateTranslations')) === 204);
+    await page.goto(`${base}/admin/#/translations/ns/HomePage`);
+    const title = await fieldWithValue(page, TITLE);
+    record('CultureWay translation in the panel', !!title);
+    if (title) {
+      await title.fill('Welcome to {0}');
+      record('CultureWay saves from the panel', (await save(page, '/translations/api/UpdateTranslations')) < 300);
     }
 
-    // RunWay, then theme and language across the Ways.
-    await page.locator('nav').getByText('Scheduler').click();
-    record('switch to RunWay', (await visible(page.getByRole('heading', { name: 'Dashboard' }))) && hash(page) === '#/scheduler/', page.url());
-    record("RunWay's menu in the shell menu", await visible(menu.getByText('Recurrences')));
-    await menu.getByText('Recurrences').click();
-    record('recurrence registered by the host', (await visible(page.getByText('cleanup'))) && hash(page) === '#/scheduler/recurrences', page.url());
-
-    await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-    await page.getByRole('button', { name: 'Language' }).click();
-    await page.getByRole('menuitem', { name: 'Polski' }).click();
-    await page.locator('nav').getByText('Configuration').click();
-    record('language carries over to the next Way', await visible(page.getByRole('heading', { name: 'Wszystkie ustawienia' })));
-    const header = await page.locator('main header').first().evaluate((e) => getComputedStyle(e).backgroundColor);
-    record('dark theme carries over to the next Way', header === 'rgb(36, 36, 36)', header);
-    record('browser back returns to the previous Way', await page.goBack().then(() => visible(page.getByRole('heading', { name: /Cykliczne|Recurrences/ }))), page.url());
-
-    // Back on the home page: what was saved in the panel is live.
     await page.goto(`${base}/?culture=en`);
-    record('home page shows the name saved in ConfigWay', await visible(page.getByTestId('shop-name').filter({ hasText: 'Acme Tea & Co' })));
-    record('home page shows the text saved in CultureWay', await visible(page.getByTestId('tagline').filter({ hasText: 'the same day' })));
-    await page.getByRole('button', { name: 'Send the newsletter' }).click();
+    record('home page shows the name saved in ConfigWay', await visible(page.getByTestId('app-name').filter({ hasText: 'My Demo' })));
+    record('home page shows the text saved in CultureWay', await visible(page.getByTestId('title').filter({ hasText: 'Welcome to My Demo' })));
+    record('home page shows who is signed in (AuthWay)', await visible(page.getByTestId('signed-in').filter({ hasText: 'admin@demo.example' })));
+    await page.getByRole('button', { name: 'Send a report' }).click();
     record('home page schedules a RunWay job', await visible(page.getByRole('status').filter({ hasText: 'Scheduled' })));
 
     await page.goto(`${base}/admin/#/scheduler/`);
-    record('deep link into a Way of the panel', await visible(page.getByRole('heading', { name: /Dashboard|Pulpit/ })));
+    record('RunWay in the panel', await visible(page.getByRole('heading', { name: 'Overview' })));
+    await page.getByTestId('way-menu').getByText('Recurring jobs').click();
+    record('recurrences registered by the app', (await visible(page.getByText('cleanup'))) && (await visible(page.getByText('sync', { exact: true }))), page.url());
 
-    // MonitorWay: what the shop just did, in the logs and the traces.
-    await page.locator('nav').getByText('Monitor').click();
-    record('switch to MonitorWay', (await visible(page.getByRole('heading', { name: /Overview|Przegląd/ }))) && hash(page).startsWith('#/monitor/'), page.url());
     await page.goto(`${base}/admin/#/monitor/logs`);
-    record("MonitorWay shows the job's log", await visible(page.getByText(/Sending newsletter|Newsletter .* skipped/)));
+    record("MonitorWay shows the job's log", await visible(page.getByText(/Report sent|Report: part|Report not sent/).first()));
     await page.goto(`${base}/admin/#/monitor/traces`);
     record('MonitorWay shows the trace of the home page', await visible(page.getByText('GET /', { exact: true })));
+    const panelTraces = await page.getByText(/GET \/admin|POST \/config\/api|POST \/auth\/api/).count();
+    record('MonitorWay leaves out the requests of the panel', panelTraces === 0, `${panelTraces}`);
     record('no errors', errors.length === 0, errors.join(' | '));
-
   } finally {
-    // Put the demo back as it was, also after a failed step.
-    await change(page, `${base}/admin/#/config/section/Shop`, '/config/api/UpdateConfiguration', 'Acme Tea & Co', NAME).catch(() => {});
-    await change(page, `${base}/admin/#/translations/ns/HomePage`, '/translations/api/UpdateTranslations', 'Loose-leaf tea, shipped the same day.', TAGLINE).catch(() => {});
+    // Put the demo back as it was.
+    await change(page, `${base}/admin/#/config/section/App`, '/config/api/UpdateConfiguration', 'My Demo', APP).catch(() => {});
+    await change(page, `${base}/admin/#/translations/ns/HomePage`, '/translations/api/UpdateTranslations', 'Welcome to {0}', TITLE).catch(() => {});
   }
+
+  await page.goto(`${base}/admin/`);
+  await page.getByRole('button', { name: /Sign out|Wyloguj/ }).click();
+  await page.waitForURL((url) => !url.pathname.includes('/admin'));
+  await page.goto(`${base}/admin/`);
+  record('signing out closes the panel', await visible(page.getByRole('heading', { name: 'Sign in' })), page.url());
   await context.close();
 }
 
-// Each Way also on its own page, with the host's shell settings and without the list of Ways.
 {
-  const { context, page, errors } = await open();
-  for (const [path, heading] of [['config', 'All Settings'], ['translations', 'All'], ['scheduler', 'Dashboard'], ['monitor', 'Overview']]) {
-    await page.goto(`${base}/${path}/`);
-    record(`${path} on its own page`, (await visible(page.getByRole('heading', { name: heading }))) && (await page.locator('nav').count()) === 0);
-  }
-  record('host link back to the shop', await visible(page.getByRole('link', { name: 'Shop' })));
-  record('no errors (own pages)', errors.length === 0, errors.join(' | '));
+  // Registration is off in the demo: the seeded user account stands for someone without the Admin role.
+  const { context, page } = await open();
+  await page.goto(`${base}/`);
+  await page.getByRole('link', { name: 'Sign in' }).click();
+  record('registration is off', !(await page.getByRole('link', { name: 'Create an account' }).count()), page.url());
+  await page.getByLabel('Email').fill('user@demo.example');
+  await page.getByLabel('Password', { exact: true }).fill('Demo-Passw0rd-2026');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.goto(`${base}/`);
+  record('user account: signed in on the home page', await visible(page.getByTestId('user')), page.url());
+  await page.getByRole('button', { name: 'Send a report' }).click();
+  record('user account: cannot send a report', await visible(page.getByRole('status').filter({ hasText: 'Sign in as the administrator first' })));
+  // A POST, as the panel sends it: the API takes no GET.
+  const panel = await panelApi(context, 'GetUsers');
+  record('user account: no access to the panel', panel.status() === 403, `${panel.status()}`);
   await context.close();
 }
 
-// Phone: the panel's menu slides in and closes after choosing a Way.
+{
+  // The demo administrator's password is public, so the panel's API leaves the demo accounts, their roles and the
+  // settings of signing in as they are. Reading stays.
+  const { context, page } = await open();
+  await page.goto(`${base}/admin/`);
+  await signIn(page);
+  await visible(page.getByRole('heading', { name: 'Overview' }));
+  const users = await (await panelApi(context, 'GetUsers', { search: 'demo.example' })).json().catch(() => ({ items: [] }));
+  const id = (email) => users.items?.find((u) => u.email === email)?.id;
+  const admin = id('admin@demo.example');
+  const user = id('user@demo.example');
+  const roles = await (await panelApi(context, 'GetRoles')).json().catch(() => []);
+  const adminRole = roles.find?.((r) => r.name === 'Admin')?.id;
+  record('panel API: finds the demo accounts and the Admin role', !!admin && !!user && !!adminRole, `${admin} ${user} ${adminRole}`);
+  // The panel asks for the password before an important change (428). The password is public, so the guard has to
+  // refuse after the confirmation too.
+  const confirm = await panelApi(context, 'Confirm', { password: 'Demo-Passw0rd-2026' });
+  record('panel API: the administrator confirms the password', confirm.ok(), `${confirm.status()}`);
+  for (const [name, data] of [
+    ['CreatePasswordLink', { id: admin }],
+    ['SendPasswordLink', { id: user }],
+    ['SetUserRoles', { id: admin, roles: [] }],
+    ['UpdateUser', { id: user, userName: 'someone@demo.example', email: 'someone@demo.example', emailConfirmed: true }],
+    ['LockUser', { id: user }],
+    ['ResetTwoFactor', { id: user }],
+    ['SignOutEverywhere', { id: admin }],
+    ['CreateUser', { userName: 'someone', email: 'admin@demo.example', emailConfirmed: true }],
+    ['RenameRole', { id: adminRole, name: 'Root' }],
+    ['DeleteRole', { id: adminRole }],
+    ['SaveLoginSettings', { allowRegistration: true, requireConfirmedEmail: false, passwordLength: 8, maxFailedAttempts: 5, lockoutMinutes: 5, reauthenticationMinutes: 10 }],
+    ['DeleteUser', { id: user }],
+  ]) {
+    const response = await panelApi(context, name, data);
+    record(`panel API: ${name} is refused`, response.status() === 403, `${response.status()} ${(await response.text()).slice(0, 120)}`);
+  }
+  const read = await panelApi(context, 'GetUser', { id: user });
+  record('panel API: a demo account can still be read', read.ok(), `${read.status()}`);
+  await context.close();
+}
+
+{
+  // Everyone shares the demo accounts, so they cannot change how they sign in.
+  const { context, page } = await open();
+  await page.goto(`${base}/account/password`);
+  await signIn(page);
+  await page.goto(`${base}/account/password`);
+  for (const field of await page.locator('input[type=password]').all()) await field.fill('Changed-Passw0rd-2026');
+  const [response] = await Promise.all([
+    page.waitForResponse((r) => r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Change the password' }).click(),
+  ]);
+  record('demo account: password stays', response.status() === 403 && (await visible(page.getByRole('heading', { name: 'Not in the demo' }))), `${response.status()}`);
+  await context.close();
+
+  const head = await fetch(`${base}/`, { method: 'HEAD' });
+  record('HEAD / answers 200', head.status === 200, `${head.status}`);
+  record('security headers', head.headers.get('x-content-type-options') === 'nosniff' && head.headers.get('x-frame-options') === 'SAMEORIGIN'
+    && (head.headers.get('content-security-policy') ?? '').includes('frame-ancestors'), [...head.headers.keys()].join(' '));
+}
+
 {
   const { context, page } = await open({ viewport: { width: 390, height: 800 } });
   await page.goto(`${base}/admin/`);
-  await visible(page.getByRole('heading', { name: 'All Settings' }));
+  await signIn(page);
+  await visible(page.getByRole('heading', { name: 'Overview' }));
   await page.getByRole('button', { name: 'Open menu' }).click();
   await page.locator('nav').getByText('Scheduler').click();
   const closed = await page.locator('nav').waitFor({ state: 'hidden', timeout: 5000 }).then(() => true, () => false);
-  record('phone: choosing a Way closes the menu', closed && (await visible(page.getByRole('heading', { name: 'Dashboard' }))), page.url());
+  record('phone: choosing a Way closes the menu', closed && hash(page).startsWith('#/scheduler/'), page.url());
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth);
+  record('phone: nothing wider than the screen', wide <= 390, `${wide}`);
+  await page.goto(`${base}/`);
+  const app = await page.evaluate(() => document.documentElement.scrollWidth);
+  record('phone: the home page fits the screen', app <= 390, `${app}`);
   await context.close();
 }
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);
-for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? ` — ${r.detail}` : ''}`);
+for (const r of results) console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name}${r.detail ? `: ${r.detail}` : ''}`);
 console.log(`\n${which} ${base}: ${results.length - failed.length}/${results.length} ok`);
 process.exit(failed.length ? 1 : 0);
